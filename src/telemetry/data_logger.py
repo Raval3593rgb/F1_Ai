@@ -52,10 +52,17 @@ class DataLogger:
         self.last_lap_info = None
         self.last_fuel = None
 
+        # Время начала записи
+        self.start_time = time.monotonic()
+        self.recording = True
+
+        print(f"Recording started: {filepath}")
+
+    def _open_csv(self):
         # Открываем новый CSV-файл
         self.file = open(
-            filepath,
-            "w",
+            self.current_filepath,
+            "x",
             newline="",
             encoding="utf-8"
         )
@@ -83,12 +90,6 @@ class DataLogger:
             "lap_time_s",
             "lap_valid",
         ])
-
-        # Время начала записи
-        self.start_time = time.monotonic()
-        self.recording = True
-
-        print(f"Recording started: {filepath}")
 
     def update_fuel(self, fuel):
         """Сохраняет последнее полученное значение топлива."""
@@ -125,8 +126,7 @@ class DataLogger:
         lap_time = lap["current_lap_time"] if lap else ""
         lap_valid = not lap["lap_invalid"] if lap else ""
 
-        # Записываем все 18 значений в одну строку
-        self.writer.writerow([
+        row = [
             round(elapsed, 3),
             telemetry["speed"],
             telemetry["rpm"],
@@ -145,7 +145,10 @@ class DataLogger:
             round(lap_distance, 2) if lap else "",
             round(lap_time, 3) if lap else "",
             lap_valid,
-        ])
+        ]
+        if self.file is None:
+            self._open_csv()
+        self.writer.writerow(row)
 
     def stop(self):
         """Останавливает запись и закрывает CSV-файл."""
@@ -155,12 +158,15 @@ class DataLogger:
 
         self.recording = False
 
-        # Сбрасываем буфер и закрываем файл
-        self.file.flush()
-        self.file.close()
+        if self.file is None:
+            self.current_filepath = None
+            return None
 
-        self.file = None
-        self.writer = None
+        try:
+            self.file.close()
+        finally:
+            self.file = None
+            self.writer = None
 
         print("Recording stopped.")
 

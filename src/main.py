@@ -263,6 +263,9 @@ class F1Assistant(QMainWindow):
     def stop_recording(self):
         """Завершает запись телеметрии и сохраняет метаданные."""
 
+        if not self.data_logger.recording:
+            return
+
         # Закрываем CSV и получаем путь к нему
         csv_path = self.data_logger.stop()
 
@@ -570,11 +573,14 @@ class F1Assistant(QMainWindow):
         print(f"UDP error: {error}")
 
     def closeEvent(self, event):
-        self.data_logger.stop()
-        self.connection_timer.stop()
-        self.graph_timer.stop()
-        self.udp_receiver.stop()
-        event.accept()
+        try:
+            if self.data_logger.recording:
+                self.stop_recording()
+        finally:
+            self.connection_timer.stop()
+            self.graph_timer.stop()
+            self.udp_receiver.stop()
+            event.accept()
 
     def apply_theme(self):
         self.setStyleSheet("""
