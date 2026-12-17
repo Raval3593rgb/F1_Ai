@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pyqtgraph as pg
 
+from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QComboBox,
     QFileDialog,
@@ -18,6 +19,9 @@ from PySide6.QtWidgets import (
     QScrollArea,
     QVBoxLayout,
     QWidget,
+    QTableWidget,
+    QTableWidgetItem,
+    QHeaderView,
 )
 
 from analysis.session_analyzer import SessionAnalyzer
@@ -82,6 +86,50 @@ class LapAnalysisPage(QWidget):
         lap_row.addStretch()
 
         layout.addLayout(lap_row)
+
+
+        # Информация о трассе и пилоте
+        self.session_label = QLabel("SESSION INFORMATION")
+        self.session_label.setStyleSheet(
+            "color: #98A2B3; font-weight: bold;"
+        )
+        layout.addWidget(self.session_label)
+
+        # Таблица официальных результатов кругов
+        self.history_table = QTableWidget()
+        self.history_table.setColumnCount(6)
+
+        self.history_table.setHorizontalHeaderLabels([
+            "LAP",
+            "LAP TIME",
+            "SECTOR 1",
+            "SECTOR 2",
+            "SECTOR 3",
+            "STATUS",
+        ])
+
+        self.history_table.horizontalHeader().setSectionResizeMode(
+            QHeaderView.ResizeMode.Stretch
+        )
+
+        self.history_table.setEditTriggers(
+            QTableWidget.EditTrigger.NoEditTriggers
+        )
+
+        self.history_table.setStyleSheet("""
+            QTableWidget {
+                background-color: #181C25;
+                alternate-background-color: #222836;
+                gridline-color: #394252;
+                color: #FFFFFF;
+            }
+        """)
+        self.history_table.setMinimumHeight(150)
+        self.history_table.setMaximumHeight(230)
+        self.history_table.setAlternatingRowColors(True)
+
+        layout.addWidget(self.history_table)
+
 
         # Информация о выбранном круге
         self.lap_info_label = QLabel(
@@ -195,6 +243,113 @@ class LapAnalysisPage(QWidget):
 
         self.apply_page_style()
 
+    def update_session_history(self):
+        """Показывает официальные результаты кругов из JSON."""
+
+        if self.analyzer is None:
+            return
+
+        metadata = self.analyzer.metadata
+
+        session = metadata.get("session", {})
+        driver = metadata.get("driver", {})
+
+        # Выводим название трассы, режим и имя пилота
+        self.session_label.setText(
+            f"{session.get('track', 'Unknown Track')} | "
+            f"{session.get('session_type', 'Unknown Session')} | "
+            f"{driver.get('name', 'Unknown Driver')} | "
+            f"{driver.get('team', 'Unknown Team')}"
+        )
+
+        # Получаем официальную историю кругов
+        history = metadata.get("lap_history", {})
+        laps = history.get("laps", [])
+
+        self.history_table.setRowCount(len(laps))
+
+        def format_time(seconds):
+            """Переводит секунды в формат M:SS.mmm."""
+
+            if seconds is None:
+                return "--"
+
+            minutes = int(seconds // 60)
+            remaining = seconds % 60
+
+            return f"{minutes}:{remaining:06.3f}"
+
+        status_colors = {
+            "VALID": "#56DF99",
+            "INVALID": "#FF7979",
+            "INCOMPLETE": "#B5BDCC",
+        }
+        best_by_column = {1: history.get("best_lap_number")}
+        for sector in range(1, 4):
+            key = f"best_sector{sector}_lap"
+            best = history.get(key)
+            if best is None:
+                # В старых JSON нет номеров лучших секторов.
+                time_key = f"sector{sector}_time_s"
+                valid_key = f"sector{sector}_valid"
+                candidates = (
+                    lap for lap in laps
+                    if lap.get(valid_key, lap.get("lap_valid", False))
+                    and (lap.get(time_key) or 0) > 0
+                )
+                fastest = min(candidates, key=lambda lap: lap[time_key], default={})
+                best = fastest.get("lap_number")
+            best_by_column[sector + 1] = best
+
+        for row_index, lap in enumerate(laps):
+
+            # Круг считаем завершённым только при наличии
+            # общего времени и времён всех трёх секторов
+            completed = all(
+                lap.get(key) is not None
+                for key in (
+                    "lap_time_s",
+                    "sector1_time_s",
+                    "sector2_time_s",
+                    "sector3_time_s",
+                )
+            )
+
+            if not completed:
+                status = "INCOMPLETE"
+            elif lap.get("lap_valid", False):
+                status = "VALID"
+            else:
+                status = "INVALID"
+
+            values = [
+                str(lap["lap_number"]),
+                format_time(lap.get("lap_time_s")),
+                format_time(lap.get("sector1_time_s")),
+                format_time(lap.get("sector2_time_s")),
+                format_time(lap.get("sector3_time_s")),
+                status,
+            ]
+
+            for column, value in enumerate(values):
+                item = QTableWidgetItem(value)
+                if column == 5:
+                    item.setForeground(QColor(status_colors[status]))
+                elif best_by_column.get(column) == lap["lap_number"] and value != "--":
+                    if column == 1:
+                        valid = status == "VALID"
+                    else:
+                        valid = lap.get(f"sector{column - 1}_valid", lap.get("lap_valid", False))
+                    if valid:
+                        item.setForeground(QColor("#D49BFF"))
+                        font = item.font()
+                        font.setBold(True)
+                        item.setFont(font)
+                        item.setToolTip("Best lap" if column == 1 else f"Best sector {column - 1}")
+                self.history_table.setItem(
+                    row_index, column, item
+                )
+
     def create_plot(self, title, label, unit, series):
         """Создаёт график с одной или несколькими линиями."""
 
@@ -277,6 +432,7 @@ class LapAnalysisPage(QWidget):
             return
 
         self.analyzer = analyzer
+        self.update_session_history()
         self.file_label.setText(Path(filepath).name)
 
         # Заполняем список кругов

@@ -5,7 +5,11 @@ from pathlib import Path
 
 
 def save_session_metadata(
-    folder, session_info, participant_info, filename="metadata.json"
+    folder,
+    session_info,
+    participant_info,
+    filename="metadata.json",
+    history_info=None,
 ):
     """
     Сохраняет информацию о заезде в metadata.json.
@@ -45,6 +49,21 @@ def save_session_metadata(
             "player_index": participant_info["player_index"],
         },
     }
+
+        # Сохраняем официальную историю кругов, если она
+    # принадлежит той же сессии и автомобилю игрока.
+    if (
+        history_info is not None
+        and history_info["session_uid"] == session_info["session_uid"]
+        and history_info["car_index"] == participant_info["player_index"]
+    ):
+        metadata["lap_history"] = {
+            "best_lap_number": history_info["best_lap_number"],
+            "best_sector1_lap": history_info.get("best_sector1_lap"),
+            "best_sector2_lap": history_info.get("best_sector2_lap"),
+            "best_sector3_lap": history_info.get("best_sector3_lap"),
+            "laps": history_info["laps"],
+        }
 
     # Используем индивидуальное имя файла для каждой записи
     file_path = session_folder / filename

@@ -27,6 +27,7 @@ from telemetry.session_parser import parse_session
 from telemetry.participants_parser import parse_participants
 from telemetry.lap_parser import parse_lap_data
 from telemetry.session_metadata import save_session_metadata
+from telemetry.session_history_parser import parse_session_history
 
 
 class F1Assistant(QMainWindow):
@@ -288,7 +289,10 @@ class F1Assistant(QMainWindow):
                 folder=csv_path.parent,
                 session_info=session_info,
                 participant_info=participant_info,
-                filename=metadata_filename
+                filename=metadata_filename,
+                history_info=getattr(
+                    self, "session_history_info", None
+                ),
             )
 
             print(f"Metadata saved: {metadata_path}")
@@ -438,6 +442,68 @@ class F1Assistant(QMainWindow):
                     f"Lap valid: {not lap_info['lap_invalid']}"
                 )
                 print("==================\n")
+
+
+        # Получаем официальную историю кругов из F1 2025
+        history_info = parse_session_history(data)
+
+        if history_info is not None:
+
+            # Сохраняем последнюю полученную историю
+            self.session_history_info = history_info
+
+            # Выбираем круги, для которых игра уже
+            # предоставила время круга и всех трёх секторов.
+            completed_laps = [
+                lap for lap in history_info["laps"]
+                if lap["lap_time_s"] is not None
+                and lap["sector1_time_s"] is not None
+                and lap["sector2_time_s"] is not None
+                and lap["sector3_time_s"] is not None
+            ]
+
+            if completed_laps:
+
+                # Последний круг с полным набором времён
+                last_lap = completed_laps[-1]
+
+                # Не выводим одинаковую историю постоянно
+                history_key = (
+                    history_info["session_uid"],
+                    history_info["car_index"],
+                    last_lap["lap_number"],
+                    last_lap["lap_time_s"],
+                )
+
+                if history_key != getattr(
+                    self, "last_history_key", None
+                ):
+                    self.last_history_key = history_key
+
+                    print("\n=== SESSION HISTORY ===")
+                    print(
+                        f"Lap: {last_lap['lap_number']}"
+                    )
+                    print(
+                        f"Lap time: "
+                        f"{last_lap['lap_time_s']:.3f} s"
+                    )
+                    print(
+                        f"Sector 1: "
+                        f"{last_lap['sector1_time_s']:.3f} s"
+                    )
+                    print(
+                        f"Sector 2: "
+                        f"{last_lap['sector2_time_s']:.3f} s"
+                    )
+                    print(
+                        f"Sector 3: "
+                        f"{last_lap['sector3_time_s']:.3f} s"
+                    )
+                    print(
+                        f"Lap valid: {last_lap['lap_valid']}"
+                    )
+                    print("=======================\n")
 
 
 
